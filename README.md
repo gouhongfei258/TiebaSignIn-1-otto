@@ -1,10 +1,10 @@
 <div align="center"> 
-<h1 align="center">多站签到助手（贴吧 / 看雪 / 恩山）</h1>
-<img src="https://img.shields.io/github/issues/srcrs/TiebaSignIn?color=green">
-<img src="https://img.shields.io/github/stars/srcrs/TiebaSignIn?color=yellow">
-<img src="https://img.shields.io/github/forks/srcrs/TiebaSignIn?color=orange">
-<img src="https://img.shields.io/github/license/srcrs/TiebaSignIn?color=ff69b4">
-<img src="https://img.shields.io/github/languages/code-size/srcrs/TiebaSignIn?color=blueviolet">
+<h1 align="center">多站签到助手（贴吧 / 看雪 / 恩山 / WorkBuddy）</h1>
+<a href="https://github.com/gouhongfei258/TiebaSignIn-1-otto/issues"><img alt="issues" src="https://img.shields.io/github/issues/gouhongfei258/TiebaSignIn-1-otto?color=green"></a>
+<a href="https://github.com/gouhongfei258/TiebaSignIn-1-otto/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/gouhongfei258/TiebaSignIn-1-otto?color=yellow"></a>
+<a href="https://github.com/gouhongfei258/TiebaSignIn-1-otto/network/members"><img alt="forks" src="https://img.shields.io/github/forks/gouhongfei258/TiebaSignIn-1-otto?color=orange"></a>
+<a href="https://github.com/gouhongfei258/TiebaSignIn-1-otto/blob/master/LICENSE"><img alt="license" src="https://img.shields.io/github/license/gouhongfei258/TiebaSignIn-1-otto?color=ff69b4"></a>
+<a href="https://github.com/gouhongfei258/TiebaSignIn-1-otto"><img alt="code size" src="https://img.shields.io/github/languages/code-size/gouhongfei258/TiebaSignIn-1-otto?color=blueviolet"></a>
 </div>
 
 # 简介
@@ -74,20 +74,35 @@ WorkBuddy 有两个**互不通用**的站点，凭据也分两个变量。认名
 
 `workbuddy.ai` 的令牌在 `workbuddy.cn` 刷不了，反之亦然；粘错了只会得到 `401` 或 `token format error`。
 
-#### 国内版：`WORKBUDDY_REFRESH_TOKEN`
+两个令牌都靠上游项目 [WorkBuddy-Daily](https://github.com/L0NE-6/WorkBuddy-Daily) 的两个登录脚本获取：
+它们直接调官方插件登录接口，由服务端下发明文 AT / RT，不受客户端本地加密的影响。
+
+```bash
+git clone https://github.com/L0NE-6/WorkBuddy-Daily.git
+cd WorkBuddy-Daily
+pip install requests
+```
+
+#### 国内版：`workbuddy_login.py`（手机号 + 短信验证码）
+
+```bash
+python workbuddy_login.py            # 交互式：输入手机号 -> 收验证码 -> 输入验证码
+python workbuddy_login.py --verify   # 登录后再用 RT 试刷一次，确认真的能用
+```
+
+脚本调 `POST /v2/plugin/login/send-sms` 和 `POST /v2/plugin/login/token`（`login_method: phone`），
+输出前会校验 AT 的 `typ=Bearer`、RT 的 `typ=Offline`、签发域是否 `*.codebuddy.cn/auth/realms/copilot`，
+不合格就拒绝生成环境变量行，避免把坏凭据带进主流程。最后打印一行：
 
 ```
 13800138000:eyJhbGciOi...:eyJhbGciOi...
-13900139000:eyJhbGciOi...:eyJhbGciOi...
 ```
 
-（每行三段：手机号、AT、RT，用英文冒号分隔；示例里的 `...` 是真令牌的省略，别照抄括号或说明文字。）
+（三段：手机号、AT、RT，英文冒号分隔；多个账号就写多行。）
 
-1. 在电脑上安装并登录 WorkBuddy 桌面端；
-2. 打开 `C:/Users/你的用户名/AppData/Local/CodeBuddyExtension/Data/Public/auth/`，
-   新版文件名是 `workbuddy-desktop-ai.info`，旧版是 `workbuddy-desktop.info`，两个都找一下；
-3. 在文件里搜索 `accessToken` 和 `refreshToken`，各取一串 `eyJ` 开头的长字符串；
-4. 拼成一行 `手机号:AT:RT`（英文冒号，顺序不能反），多个账号就写多行。
+> **先核对账号**：手机号登录只会登进「该号码绑定的那个账号」。号码没绑在你平时用的账号上，
+> 拿到的会是另一个账号——令牌有效但数据是空的。把 AT 解出来的 `sub` 和桌面端 auth 文件里的
+> `account.uid` 比一下，对不上就是拿错了。
 
 解析比较宽松，下面几种都能识别：
 
@@ -101,21 +116,48 @@ WorkBuddy 有两个**互不通用**的站点，凭据也分两个变量。认名
 > 这个文件含明文凭据，已加进 `.gitignore`；Actions 里由 workflow 用 `git add -f` 单独提交回来，
 > 所以「必须检查的仓库设置」里的 Workflow permissions 要给 "Read and write"，否则下次只能拿更旧的 RT 重新自举。
 
-> ⚠️ 新版客户端（5.6.2+）默认开启 AtRestEncryption，认证文件里的令牌会变成
-> `{"$wbEncrypted":1,...}` 加密信封，密钥只驻留在客户端进程内存里，**拷出来用不了**。
-> 遇到这种情形需要改用短信登录工具拿明文凭据。
+#### 国际版：`workbuddy_intl_login.py`（设备授权，适合 GitHub / Google / X 登录）
 
-#### 国际版：`WORKBUDDY_INTL_TOKENS`
+国际版账号大多是纯 OAuth（GitHub、Google、X），没有手机号可收短信，所以走设备授权流程：
+
+```bash
+python workbuddy_intl_login.py              # 打印链接并尝试自动打开浏览器
+python workbuddy_intl_login.py --no-open    # 只打印链接，不自动开浏览器
+python workbuddy_intl_login.py --timeout 600
+python workbuddy_intl_login.py --refresh '备注|AT|uid|RT'   # 以后手动续期
+```
+
+三步走：`POST /v2/plugin/auth/state?platform=workbuddy-ai` 拿 `state` 和 `authUrl` →
+浏览器里用 GitHub 登录并授权 → 每秒轮询 `GET /v2/plugin/auth/token?state=...`
+（返回码 `11217` 表示「还在等你授权」）。拿到令牌后再调 `/v2/plugin/login/account` 取 uid 和昵称，
+`refresh_token` 大约一年有效。最后打印一行：
 
 ```
 main|eyJhbGciOi...|uid-xxxx|eyJhbGciOi...
-小号|eyJhbGciOi...
 ```
 
 竖线分隔，多账号换行或 `&` 分隔。后三段都可省：只有 `token`、`备注|token`、`备注|token|uid` 都能跑，
 `uid` 不填会从 token 的 `sub` 自动取。单账号也可以用兜底变量 `WORKBUDDY_TOKEN`。
 
 > 只给 AT 时按短期令牌使用，带上 `refresh_token` 才会自动续期。
+
+#### 备选：从桌面端 auth 文件里取（只对旧客户端有效）
+
+认证文件在 `C:/Users/你的用户名/AppData/Local/CodeBuddyExtension/Data/Public/auth/`：
+
++ 国内版客户端写 `workbuddy-desktop.info`（`auth.domain` = `www.workbuddy.cn`）
++ 国际版客户端写 `workbuddy-desktop-ai.info`（`auth.domain` = `www.workbuddy.ai`）——
+  `-ai` 指的就是 `www.workbuddy.ai` 这个站点，**不是「新版」的意思**
+
+文件里 `auth.accessToken` / `auth.refreshToken` 是两串令牌，`account.uid` 是账号 uid。
+**但 5.6.2 起默认开启 AtRestEncryption**，这两处不再是明文，而是
+`{"$wbEncrypted":1,"envelope":"eyJzdWl0ZSI6..."}` 信封：外层那串 `eyJ...` 是 base64 的
+`{"suite":1,"keyId":...,"nonce":...,"authTag":...,"ciphertext":...}`，解 AES-GCM 的密钥只驻留在
+客户端进程内存 / 系统凭据库里，**拷出来直接用会得到 401**。判断方法：文件里出现 `$wbEncrypted` 就是加密的。
+
+所以除非你装的是 5.6.1 或更早版本（那时是明文 JSON），否则请用上面两个登录脚本。
+实在要抓明文，也可以挂 mitmproxy / Fiddler：客户端发消息时请求头里的 `Authorization: Bearer eyJ...`
+就是 AT，令牌刷新请求的响应体里有 `refresh_token`。
 
 ## 3. 将凭证添加到仓库的 Secrets 中
 
@@ -349,6 +391,12 @@ src/main/java/top/srcrs
 + 令牌池自动续期并写回 `wb_state/wb_refresh_tokens.json`，workflow 增加回写步骤，避免轮换后的 RT 丢失
 
 + WorkBuddy 结果只写日志，不接外部推送
+
++ 凭据章节改为以上游两个登录脚本为首选（国内版 `workbuddy_login.py` 短信登录、国际版
+  `workbuddy_intl_login.py` 设备授权），5.6.2+ 客户端的 AtRestEncryption 加密文件提取降级为备选方案
+
++ 修复顶部徽章：原来指向 `srcrs/TiebaSignIn`（上游已改名，返回 `repo not found` / `invalid`），
+  改为指向本仓库，issues / stars / forks / license / code-size 五个徽章恢复显示
 
 ## 2026-11-12
 
