@@ -11,7 +11,9 @@
 
 在原有贴吧签到的基础上，扩展成多站点签到工具：一次运行，并发完成**百度贴吧、看雪论坛、恩山论坛**的签到，并把汇总结果推送到微信。
 
-所有站点都只需要填写浏览器里已有的登录凭证（`BDUSS` 或 `Cookie`），不需要账号密码，也不需要打码平台。
+此外还移植了 **WorkBuddy**（国内版 + 国际版）的签到与成长任务：国内版自动完成签到、成长任务、小程序链式任务、互动玩法并回读奖励；国际版跑每日活跃链并只读核对等级任务。WorkBuddy 的结果只写日志，不额外推送。
+
+所有站点都只需要填写浏览器里已有的登录凭证（`BDUSS` / `Cookie` / 刷新令牌），不需要账号密码，也不需要打码平台。
 
 # 支持站点
 
@@ -20,6 +22,8 @@
 | 百度贴吧 | `BDUSS` | 手机端接口，最多 200 个贴吧 |
 | 看雪论坛 `bbs.kanxue.com` | `KANXUE_COOKIE`（可选 `KANXUE_CSRF`） | `user-signin.htm` 接口 |
 | 恩山论坛 `www.right.com.cn` | `ENSHAN_COOKIE` | Discuz + erling_qd 签到插件（含 WAF 处理） |
+| WorkBuddy 国内版 `www.workbuddy.cn` | `WORKBUDDY_REFRESH_TOKEN` | 签到 + 成长任务 + 小程序链式任务 + 互动玩法（含领奖回读） |
+| WorkBuddy 国际版 `www.workbuddy.ai` | `WORKBUDDY_INTL_TOKENS` | 每日活跃链（探测 / 领取 / 上报 / 保活 / 网页会话），等级任务只读 |
 
 只配置其中一部分也可以，未配置的站点会自动跳过。
 
@@ -58,6 +62,61 @@
 
 浏览器登录 `https://www.right.com.cn/forum/`，复制整条 `Cookie`（关键是 Discuz 的 `xxxx_auth`、`xxxx_saltkey`、`xxxx_sid`）。
 
+### WorkBuddy 凭据（国内版 / 国际版是两套）
+
+WorkBuddy 有两个**互不通用**的站点，凭据也分两个变量。认名字里的 `INTL`（international）就是国际版；
+国内版那个变量名沿用上游脚本命名，没有 `CN` 前缀，容易误会：
+
+| 环境变量 | 站点 | 格式（每行一个账号） |
+|-|-|-|
+| `WORKBUDDY_REFRESH_TOKEN` | **国内版** `www.workbuddy.cn` | `手机号:AT:RT` |
+| `WORKBUDDY_INTL_TOKENS` | **国际版** `www.workbuddy.ai` | `备注\|token\|uid\|refresh_token` |
+
+`workbuddy.ai` 的令牌在 `workbuddy.cn` 刷不了，反之亦然；粘错了只会得到 `401` 或 `token format error`。
+
+#### 国内版：`WORKBUDDY_REFRESH_TOKEN`
+
+```
+13800138000:eyJhbGciOi...:eyJhbGciOi...
+13900139000:eyJhbGciOi...:eyJhbGciOi...
+```
+
+（每行三段：手机号、AT、RT，用英文冒号分隔；示例里的 `...` 是真令牌的省略，别照抄括号或说明文字。）
+
+1. 在电脑上安装并登录 WorkBuddy 桌面端；
+2. 打开 `C:/Users/你的用户名/AppData/Local/CodeBuddyExtension/Data/Public/auth/`，
+   新版文件名是 `workbuddy-desktop-ai.info`，旧版是 `workbuddy-desktop.info`，两个都找一下；
+3. 在文件里搜索 `accessToken` 和 `refreshToken`，各取一串 `eyJ` 开头的长字符串；
+4. 拼成一行 `手机号:AT:RT`（英文冒号，顺序不能反），多个账号就写多行。
+
+解析比较宽松，下面几种都能识别：
+
++ `手机号:AT:RT` —— 推荐
++ `AT:RT` —— 漏写手机号，会从 AT 里反解
++ `手机号:RT` —— 只有 RT，首次运行立刻续期换出 AT
++ 单个 token —— 按 JWT 的 `typ` 自动判断是 AT（Bearer）还是 RT（Offline）
+
+> 必须有 RT 才能长期运行：AT 一般几小时到几天就过期，脚本靠 RT 每 10 天（或 AT 快过期时）
+> 自动续期，并把轮换后的新 RT 写回 `wb_state/wb_refresh_tokens.json`。只给 AT 也能跑，但过期就得重新贴。
+> 这个文件含明文凭据，已加进 `.gitignore`；Actions 里由 workflow 用 `git add -f` 单独提交回来，
+> 所以「必须检查的仓库设置」里的 Workflow permissions 要给 "Read and write"，否则下次只能拿更旧的 RT 重新自举。
+
+> ⚠️ 新版客户端（5.6.2+）默认开启 AtRestEncryption，认证文件里的令牌会变成
+> `{"$wbEncrypted":1,...}` 加密信封，密钥只驻留在客户端进程内存里，**拷出来用不了**。
+> 遇到这种情形需要改用短信登录工具拿明文凭据。
+
+#### 国际版：`WORKBUDDY_INTL_TOKENS`
+
+```
+main|eyJhbGciOi...|uid-xxxx|eyJhbGciOi...
+小号|eyJhbGciOi...
+```
+
+竖线分隔，多账号换行或 `&` 分隔。后三段都可省：只有 `token`、`备注|token`、`备注|token|uid` 都能跑，
+`uid` 不填会从 token 的 `sub` 自动取。单账号也可以用兜底变量 `WORKBUDDY_TOKEN`。
+
+> 只给 AT 时按短期令牌使用，带上 `refresh_token` 才会自动续期。
+
 ## 3. 将凭证添加到仓库的 Secrets 中
 
 Settings -> Secrets and variables -> Actions -> New repository secret：
@@ -68,7 +127,9 @@ Name | 必填 | 说明
 `KANXUE_COOKIE` | 否 | 看雪论坛 Cookie
 `KANXUE_CSRF` | 否 | 看雪 csrf_token，一般留空
 `ENSHAN_COOKIE` | 否 | 恩山论坛 Cookie
-`SCKEY` | 否 | PushPlus 的 token，用于微信推送
+`WORKBUDDY_REFRESH_TOKEN` | 否 | WorkBuddy 国内版凭据，每行一个 `手机号:AT:RT`
+`WORKBUDDY_INTL_TOKENS` | 否 | WorkBuddy 国际版凭据，每行一个 `备注\|token\|uid\|refresh_token`
+`SCKEY` | 否 | PushPlus 的 token，用于微信推送（WorkBuddy 的结果不推送，只写日志）
 `SIGN_PROXY` | 否 | 网络不通时走的代理，形如 `host:port`
 
 至少配置一个站点，否则程序只会打印一行提示后退出。
@@ -104,6 +165,10 @@ export BDUSS=xxxx
 export KANXUE_COOKIE="xxxx=1; yyyy=2"
 export ENSHAN_COOKIE="xxxx=1; yyyy=2"
 export SCKEY=xxxx
+# WorkBuddy（可选）：国内版一行一个「手机号:AT:RT」，多账号换行分隔
+export WORKBUDDY_REFRESH_TOKEN="13800138000:eyJhbGciOi...:eyJhbGciOi..."
+# WorkBuddy 国际版（可选）：备注|token|uid|refresh_token
+export WORKBUDDY_INTL_TOKENS="main|eyJhbGciOi...|uid-xxx|eyJhbGciOi..."
 mvn -B compile exec:java -Dexec.mainClass="top.srcrs.Run"
 ```
 
@@ -196,7 +261,22 @@ src/main/java/top/srcrs
 │   ├── TiebaTask.java          百度贴吧
 │   ├── JingyiTask.java         精易论坛（已停用，见上文说明）
 │   ├── KanxueTask.java         看雪论坛
-│   └── EnshanTask.java         恩山论坛
+│   ├── EnshanTask.java         恩山论坛
+│   └── WorkBuddyTask.java      WorkBuddy（国内版 + 国际版）
+├── workbuddy                   WorkBuddy 实现
+│   ├── WbHttp.java             HTTP 封装（不校验证书 / 不走环境代理 / SSE）
+│   ├── WbJwt.java              本地解 JWT（uid / 昵称 / 类型 / 有效期）
+│   ├── WbAccount.java          账号对象（备注 / AT / RT / 脱敏展示）
+│   ├── WbTokenStore.java       令牌池：自举 / 自动续期 / 落盘
+│   ├── WbEvents.java           埋点事件与指纹（桌面 / web / 小程序三套口径）
+│   ├── WbTasks.java            任务快照 / 批量接受 / 领奖回读 / 终态计分
+│   ├── WbCheckin.java          签到、签到活动读数、每日活跃、积分与用量
+│   ├── WbChat.java             网页会话与 SSE 真实对话
+│   ├── WbMini.java             小程序链式任务 Tasks_1~7
+│   ├── WbPlay.java             互动玩法（抽奖 / 盲盒 / 旅行 / 兑换 / 补签 / 礼包 / 徽章）
+│   ├── WbIntl.java             国际版每日活跃链与只读等级任务
+│   ├── WbTime.java             北京时间（Actions 的 runner 是 UTC）
+│   └── WbLog.java              日志接口
 └── util
     ├── EnshanWaf.java          恩山 WAF 的 JS 挑战解析
     ├── Html.java               formhash / 提示信息提取
@@ -207,7 +287,68 @@ src/main/java/top/srcrs
     └── Encryption.java         MD5
 ```
 
+# WorkBuddy 说明
+
+## 国内版做了什么
+
+一次运行按下面的顺序推进，重复运行只补缺口、不重复领取：
+
+1. **Token 续期**：距上次刷新超过 10 天、或 AT 将在 7 天内过期时自动续期，并立刻写回 `wb_state/wb_refresh_tokens.json`；
+2. **查询**：剩余积分（含到期提醒）、用量、等级 / 签到连签 / 活跃连签 / 能量；
+3. **任务快照**：一次读桌面 / 小程序 / 等级三套任务列表，合并成 `已完成 / 待领奖 / 可执行 / 未解锁 / 未下发`；
+4. **接受任务**：批量 accept → 逐项解析结果 → 前置依赖补救（如先领养首只 Buddy）→ 未落账逐个重试；
+5. **签到**：先查活动状态，确认在活动期且今日未签才领取，成功与否都回读连签与累计积分；
+6. **每日活跃**：上报 `chat_request_send` 点亮热力墙，只有热力图真的计分才写本地完成标记；
+7. **云端任务**：GLM-5.2 / 和 AI 聊天 5 次 / 夜猫子 / 和平精英主题 / 体验资料库 / 发现应用 / 桌面端对话（指纹上报）/ 尝鲜热门技能（指纹上报）；
+8. **小程序链式任务**：`Sequential_Tasks_1~7`，未解锁时打印解锁日期；
+9. **互动玩法**：抽奖、盲盒、Buddy 信息、派猫猫旅行、连登兑换、补签卡、礼包补偿、徽章；
+10. **领奖回读**：按进度补领，只认「回执带奖励」或「回读 claimed」，不拿配置值冒充到账。
+
+## 国际版做了什么
+
+探测活动 → 领取每日奖励 → 活跃上报（并回读连登天数）→ 保活对话 → 网页会话 → 等级任务只读核对 → 积分前后差值。
+国际版官方 provider 标记 `growth:false`，没有可验证的等级任务结算协议，因此**不发送**任何成长事件；
+只有服务端已经 `completed/claimed` 时才处理领奖。
+
+## 可调的环境变量
+
+变量 | 默认 | 说明
+-|-|-
+`WORKBUDDY_REFRESH_TOKEN` | 空 | **国内版**凭据，每行一个 `手机号:AT:RT`（详见上文）
+`WORKBUDDY_INTL_TOKENS` | 空 | **国际版**凭据，每行一个 `备注\|token\|uid\|refresh_token`
+`WORKBUDDY_TOKEN` | 空 | 国际版单账号兜底变量（`WORKBUDDY_INTL_TOKENS` 为空时生效）
+`WORKBUDDY_TASKS` | 空（全跑） | 白名单，逗号分隔：`checkin` `travel` `lottery` `redeem` `gift` `makeup` `badges` `blindbox` `buddy_info` `desktop`，也可直接写任务代号
+`WORKBUDDY_SKIP_TASKS` | 空 | 黑名单，命中即跳过
+`WORKBUDDY_MP_GAP` | 45 | 小程序对话判据的间隔秒数（上游有反作弊，连发会被整体回滚）
+`WORKBUDDY_MAKEUP_MAX_PER_RUN` | 1 | 每轮最多补签几张
+`WORKBUDDY_STATE_DIR` | `wb_state` | 令牌池 / 去重状态目录
+`WORKBUDDY_BENEFIT_STATE` | `wb_state/workbuddy_benefit_state.json` | 礼包 / 补偿的本地防重文件
+`WORKBUDDY_INTL_MODELS` | 官方四个免费模型 | 国际版保活与网页会话的模型链
+
+> 想只留签到和旅行：`WORKBUDDY_TASKS=checkin,travel`。
+> 注意此时没有任何「使用类」任务，成长中心的今日活跃（热力墙）不会点亮——签到只给积分。
+
+## 与上游脚本的差异
+
+| 差异 | 说明 |
+|-|-|
+| 结果只写日志 | 按要求不接飞书 / PushPlus 等推送，运行报告直接打在日志里 |
+| 桌面端真实换血未移植 | 桌面端任务统一走「指纹上报」，与原脚本在非 Windows 环境的行为一致 |
+| 专家市场类任务未启用 | `skill_share`、`Expert_team_use_3`、`expert_5`、`template_5`、`expert_use_*`、工作台搭建师需要桌面会话与专家市场链路，本移植版跳过并给出说明 |
+| 限时活动未移植 | 星巴克 / 记者节等活动任务按上游惯例归档，不占主流程 |
+| 签到补签队列简化 | 撞到 `HTTP 500 + code 10001` 只记「稍后重试」，不做跨进程排队补签 |
+
 # 更新日志
+
+## 2026-12-03
+
++ 新增 WorkBuddy 签到任务：国内版签到、成长任务、小程序链式任务、互动玩法与奖励回读
+
++ 新增 WorkBuddy 国际版每日活跃链（探测 / 领取 / 活跃上报 / 保活 / 网页会话）与只读等级任务核对
+
++ 令牌池自动续期并写回 `wb_state/wb_refresh_tokens.json`，workflow 增加回写步骤，避免轮换后的 RT 丢失
+
++ WorkBuddy 结果只写日志，不接外部推送
 
 ## 2026-11-12
 

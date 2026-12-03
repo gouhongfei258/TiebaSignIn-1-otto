@@ -11,6 +11,10 @@ jobs:
     # 贴吧失败会重试 5 轮（每轮间隔 5 分钟），给足时间但不至于挂几小时
     timeout-minutes: 60
 
+    # 续期后的令牌池要写回仓库，否则下一次运行只能用更旧的 RT
+    permissions:
+      contents: write
+
     # 统一放在 job 级别，下面所有步骤都能读到
     env:
       # 百度贴吧
@@ -20,6 +24,15 @@ jobs:
       KANXUE_CSRF: ${{ secrets.KANXUE_CSRF }}
       # 恩山论坛
       ENSHAN_COOKIE: ${{ secrets.ENSHAN_COOKIE }}
+      # WorkBuddy 国内版：每行一个 手机号:AT:RT
+      WORKBUDDY_REFRESH_TOKEN: ${{ secrets.WORKBUDDY_REFRESH_TOKEN }}
+      # WorkBuddy 国际版：每行一个 备注|token|uid|refresh_token
+      WORKBUDDY_INTL_TOKENS: ${{ secrets.WORKBUDDY_INTL_TOKENS }}
+      # 子任务白/黑名单（逗号分隔，留空表示全跑）
+      WORKBUDDY_TASKS: ${{ vars.WORKBUDDY_TASKS }}
+      WORKBUDDY_SKIP_TASKS: ${{ vars.WORKBUDDY_SKIP_TASKS }}
+      # 小程序对话判据的真人节奏间隔（秒），默认 45
+      WORKBUDDY_MP_GAP: ${{ vars.WORKBUDDY_MP_GAP }}
       # 推送
       SCKEY: ${{ secrets.SCKEY }}
       # 可选：网络不通时走代理，形如 host:port 或 http://host:port
@@ -51,21 +64,54 @@ jobs:
             fi
           done
 
+          if [ -n "$WORKBUDDY_REFRESH_TOKEN" ]; then
+            echo "::notice::WORKBUDDY_REFRESH_TOKEN 已配置（${#WORKBUDDY_REFRESH_TOKEN} 字符）"
+          else
+            echo "::warning::WORKBUDDY_REFRESH_TOKEN 未配置，WorkBuddy 国内版会被跳过"
+          fi
+
+          if [ -n "$WORKBUDDY_INTL_TOKENS" ]; then
+            echo "::notice::WORKBUDDY_INTL_TOKENS 已配置（${#WORKBUDDY_INTL_TOKENS} 字符）"
+          else
+            echo "::notice::WORKBUDDY_INTL_TOKENS 未配置，国际版会被跳过"
+          fi
+
           if [ -n "$SCKEY" ]; then
             echo "::notice::SCKEY 已配置，结果将推送到微信"
           else
-            echo "::notice::SCKEY 未配置，不推送"
+            echo "::notice::SCKEY 未配置，不推送（结果只写日志）"
           fi
 
           if [ -n "$SIGN_PROXY" ]; then
             echo "::notice::SIGN_PROXY 已配置，请求将走代理"
           fi
 
-          if [ "$missing" -eq 3 ]; then
-            echo "::error::三个站点的凭证都没读到，请检查 Secrets 名称是否与 workflow 里的一致"
+          if [ "$missing" -eq 3 ] && [ -z "$WORKBUDDY_REFRESH_TOKEN" ] && [ -z "$WORKBUDDY_INTL_TOKENS" ]; then
+            echo "::error::所有站点的凭证都没读到，请检查 Secrets 名称是否与 workflow 里的一致"
             exit 1
           fi
 
       - name: Build and execute
         run: |
           mvn -B compile exec:java -Dexec.mainClass="top.srcrs.Run"
+
+      # WorkBuddy 每次续期都会换发新 RT：不写回仓库的话，下次运行只能拿更旧的那份重新自举
+      - name: Persist WorkBuddy token state
+        if: always()
+        run: |
+          set -e
+          file="wb_state/wb_refresh_tokens.json"
+          if [ ! -f "$file" ]; then
+            echo "没有令牌池文件，跳过"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f "$file"
+          if git diff --cached --quiet; then
+            echo "令牌池无变化"
+            exit 0
+          fi
+          git commit -m "chore: 更新 WorkBuddy 令牌池 [skip ci]"
+          # 分支保护或并发运行时 push 可能被拒，令牌池写回失败不影响本次签到结果
+          git push || echo "::warning::令牌池写回失败，请确认 Workflow permissions 已设为 Read and write"

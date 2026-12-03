@@ -10,6 +10,7 @@ import top.srcrs.task.EnshanTask;
 import top.srcrs.task.JingyiTask;
 import top.srcrs.task.KanxueTask;
 import top.srcrs.task.TiebaTask;
+import top.srcrs.task.WorkBuddyTask;
 import top.srcrs.util.PushPlus;
 
 import java.util.ArrayList;
@@ -41,7 +42,8 @@ public class Run {
 
         List<SignTask> tasks = buildTasks(config);
         if (tasks.isEmpty()) {
-            LOGGER.warn("没有配置任何站点，请至少配置 BDUSS / JINGYI_COOKIE / KANXUE_COOKIE / ENSHAN_COOKIE 之一");
+            LOGGER.warn("没有配置任何站点，请至少配置 BDUSS / KANXUE_COOKIE / ENSHAN_COOKIE / "
+                    + "WORKBUDDY_REFRESH_TOKEN 之一");
             return;
         }
 
@@ -79,6 +81,10 @@ public class Run {
         }
         if (config.hasEnshan()) {
             tasks.add(new EnshanTask(config.getEnshanCookie()));
+        }
+        // WorkBuddy 只需要自己的令牌变量，与上面几个站点互不影响
+        if (WorkBuddyTask.configured()) {
+            tasks.add(new WorkBuddyTask());
         }
         return tasks;
     }

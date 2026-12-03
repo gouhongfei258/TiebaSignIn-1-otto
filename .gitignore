@@ -34,3 +34,6 @@ hs_err_pid*
 
 # WorkBuddy 项目数据
 /.workbuddy-ai/
+
+# WorkBuddy 运行状态（令牌池 / 活跃去重 / 福利防重，含凭据，不要提交）
+/wb_state/
