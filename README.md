@@ -37,7 +37,7 @@
 
 ### 必须检查的仓库设置
 
-1. Settings -> Actions -> General -> Workflow permissions：选择 "Read and write permissions"（以允许 GITHUB_TOKEN push）。
+1. Settings -> Actions -> General -> Workflow permissions：保持默认的 **Read** 就够——workflow 只读代码、不回写任何文件。
 
 2. 确保仓库没有被 Archived（Settings -> General -> Danger Zone: Archive repository）。
 
@@ -112,9 +112,11 @@ python workbuddy_login.py --verify   # 登录后再用 RT 试刷一次，确认�
 + 单个 token —— 按 JWT 的 `typ` 自动判断是 AT（Bearer）还是 RT（Offline）
 
 > 必须有 RT 才能长期运行：AT 一般几小时到几天就过期，脚本靠 RT 每 10 天（或 AT 快过期时）
-> 自动续期，并把轮换后的新 RT 写回 `wb_state/wb_refresh_tokens.json`。只给 AT 也能跑，但过期就得重新贴。
-> 这个文件含明文凭据，已加进 `.gitignore`；Actions 里由 workflow 用 `git add -f` 单独提交回来，
-> 所以「必须检查的仓库设置」里的 Workflow permissions 要给 "Read and write"，否则下次只能拿更旧的 RT 重新自举。
+> 自动续期，并把轮换后的新 RT 写进 `wb_state/wb_refresh_tokens.json`。只给 AT 也能跑，但过期就得重新贴。
+>
+> ⚠️ **这个文件是明文令牌，只能留在本机。** `.gitignore` 已忽略 `wb_state/`，workflow 也不会把它提交回仓库
+> ——公开仓库里出现这个文件就等于把账号令牌公开发布。Actions 每次运行都是干净的容器，续期后的 RT 不会跨运行
+> 保留，所以大约每 10 天要用登录脚本换一份新的、填回 `WORKBUDDY_REFRESH_TOKEN`。
 
 #### 国际版：`workbuddy_intl_login.py`（设备授权，适合 GitHub / Google / X 登录）
 
@@ -381,6 +383,14 @@ src/main/java/top/srcrs
 | 签到补签队列简化 | 撞到 `HTTP 500 + code 10001` 只记「稍后重试」，不做跨进程排队补签 |
 
 # 更新日志
+
+## 2026-12-04
+
++ **安全修复**：workflow 里「回写 WorkBuddy 令牌池」的步骤把 `wb_state/wb_refresh_tokens.json`
+  （明文 access_token / refresh_token）提交进了公开仓库，且被 `git add -f` 绕过 `.gitignore`。
+  现删除该步骤、把 `permissions` 收回 `contents: read`，并强制重写历史丢弃该提交
+
++ 令牌池不再跨 Actions 运行保留，RT 到期前用登录脚本换一份新的填回 Secret 即可
 
 ## 2026-12-03
 

@@ -11,9 +11,9 @@ jobs:
     # 贴吧失败会重试 5 轮（每轮间隔 5 分钟），给足时间但不至于挂几小时
     timeout-minutes: 60
 
-    # 续期后的令牌池要写回仓库，否则下一次运行只能用更旧的 RT
+    # 只读权限就够：workflow 不再回写任何文件（曾因回写令牌池导致凭据进入公开仓库）
     permissions:
-      contents: write
+      contents: read
 
     # 统一放在 job 级别，下面所有步骤都能读到
     env:
@@ -95,23 +95,6 @@ jobs:
         run: |
           mvn -B compile exec:java -Dexec.mainClass="top.srcrs.Run"
 
-      # WorkBuddy 每次续期都会换发新 RT：不写回仓库的话，下次运行只能拿更旧的那份重新自举
-      - name: Persist WorkBuddy token state
-        if: always()
-        run: |
-          set -e
-          file="wb_state/wb_refresh_tokens.json"
-          if [ ! -f "$file" ]; then
-            echo "没有令牌池文件，跳过"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f "$file"
-          if git diff --cached --quiet; then
-            echo "令牌池无变化"
-            exit 0
-          fi
-          git commit -m "chore: 更新 WorkBuddy 令牌池 [skip ci]"
-          # 分支保护或并发运行时 push 可能被拒，令牌池写回失败不影响本次签到结果
-          git push || echo "::warning::令牌池写回失败，请确认 Workflow permissions 已设为 Read and write"
+      # ⚠️ 这里绝对不要再加「把 wb_state/wb_refresh_tokens.json 提交回仓库」的步骤。
+      # 该文件是明文 access_token / refresh_token，公开仓库一旦提交就等于把账号令牌公开发布；
+      # 令牌池只在本机或单次 job 内有效，跨运行续期请重新跑登录脚本换一份新的 RT。
