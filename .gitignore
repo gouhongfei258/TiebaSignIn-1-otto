@@ -37,3 +37,14 @@ hs_err_pid*
 
 # WorkBuddy 运行状态（令牌池 / 活跃去重 / 福利防重，含凭据，不要提交）
 /wb_state/
+wb_refresh_tokens.json
+
+# 登录脚本的输出：明文 access_token / refresh_token，绝对不能提交
+wb_login_result.json
+wb_intl_login_result.json
+wb_intl_tokens.json
+WORKBUDDY_ACCESS_TOKEN.txt
+
+# 本地环境变量文件
+.env
+.env.*
