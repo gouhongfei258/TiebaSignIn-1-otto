@@ -33,6 +33,9 @@ jobs:
       WORKBUDDY_SKIP_TASKS: ${{ vars.WORKBUDDY_SKIP_TASKS }}
       # 小程序对话判据的真人节奏间隔（秒），默认 45
       WORKBUDDY_MP_GAP: ${{ vars.WORKBUDDY_MP_GAP }}
+      # CI 里不续期：续期会轮换 RT，而新 RT 无处持久化，只会让 Secret 里那份提前失效。
+      # RT 有效期约 30 天，到期前重新跑 workbuddy_login.py 换一份即可。
+      WORKBUDDY_SKIP_REFRESH: "1"
       # 推送
       SCKEY: ${{ secrets.SCKEY }}
       # 可选：网络不通时走代理，形如 host:port 或 http://host:port

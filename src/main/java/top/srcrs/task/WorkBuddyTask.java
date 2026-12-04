@@ -202,7 +202,7 @@ public class WorkBuddyTask implements SignTask {
         log.log("");
         log.log("╭─ 👤 账号" + index + "  " + account.display());
         if (!account.hasToken()) {
-            log.log("  ❌ AT 为空（续期失败或凭据缺失），跳过此账号");
+            log.log("  ❌ AT 为空（续期失败、续期被跳过或凭据缺失），跳过此账号");
             summary.failed = true;
             summary.failure = "凭据缺失";
             return summary;

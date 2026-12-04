@@ -208,9 +208,16 @@ public final class WbTokenStore {
     }
 
     /**
-     * 按「10 天未刷新 / AT 7 天内过期 / 只有 RT」判定并执行续期
+     * 按「10 天未刷新 / AT 7 天内过期 / 只有 RT」判定并执行续期；
+     * 设了 WORKBUDDY_SKIP_REFRESH 就整段跳过——续期会让服务端轮换 RT，
+     * 而 CI 里的新 RT 无处保存，只会让 Secret 里那份提前作废
      */
     private void autoRefresh(JSONObject store, WbLog log) {
+        if (skipRefresh()) {
+            log.log("⏭️ 已跳过令牌续期（WORKBUDDY_SKIP_REFRESH 已开启）：续期会轮换 RT，"
+                    + "Actions 里拿到的新 RT 无处保存，反而会让 Secret 里的那份提前失效");
+            return;
+        }
         long now = System.currentTimeMillis() / 1000L;
         List<String> due = new ArrayList<>();
         for (Map.Entry<String, Object> entry : store.entrySet()) {
@@ -445,6 +452,14 @@ public final class WbTokenStore {
             text = text.substring(0, text.length() - 1).trim();
         }
         return text;
+    }
+
+    /**
+     * 是否跳过自动续期：CI 里没有持久化位置，续期只会把 Secret 里那份 RT 刷废
+     */
+    private static boolean skipRefresh() {
+        String raw = env("WORKBUDDY_SKIP_REFRESH").toLowerCase();
+        return "1".equals(raw) || "true".equals(raw) || "yes".equals(raw) || "on".equals(raw);
     }
 
     public static String env(String name) {

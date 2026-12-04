@@ -113,10 +113,15 @@ python workbuddy_login.py --verify   # 登录后再用 RT 试刷一次，确认�
 
 > 必须有 RT 才能长期运行：AT 一般几小时到几天就过期，脚本靠 RT 每 10 天（或 AT 快过期时）
 > 自动续期，并把轮换后的新 RT 写进 `wb_state/wb_refresh_tokens.json`。只给 AT 也能跑，但过期就得重新贴。
+> 续期会让服务端**轮换** RT——旧的当场作废，新的才是有效的。
 >
 > ⚠️ **这个文件是明文令牌，只能留在本机。** `.gitignore` 已忽略 `wb_state/`，workflow 也不会把它提交回仓库
-> ——公开仓库里出现这个文件就等于把账号令牌公开发布。Actions 每次运行都是干净的容器，续期后的 RT 不会跨运行
-> 保留，所以大约每 10 天要用登录脚本换一份新的、填回 `WORKBUDDY_REFRESH_TOKEN`。
+> ——公开仓库里出现这个文件就等于把账号令牌公开发布。
+>
+> 因为 Actions 每次运行都是干净容器，轮换出来的新 RT 没地方保存，所以 workflow 里设了
+> `WORKBUDDY_SKIP_REFRESH=1`：CI 只使用、不续期，Secret 里那份就不会被自己刷废。
+> RT 有效期约 **30 天**，到期前重跑一次 `workbuddy_login.py` 换一份新的填回 `WORKBUDDY_REFRESH_TOKEN` 即可。
+> 本机运行时不需要这个开关，自动续期照常生效。
 
 #### 国际版：`workbuddy_intl_login.py`（设备授权，适合 GitHub / Google / X 登录）
 
@@ -363,6 +368,7 @@ src/main/java/top/srcrs
 `WORKBUDDY_TOKEN` | 空 | 国际版单账号兜底变量（`WORKBUDDY_INTL_TOKENS` 为空时生效）
 `WORKBUDDY_TASKS` | 空（全跑） | 白名单，逗号分隔：`checkin` `travel` `lottery` `redeem` `gift` `makeup` `badges` `blindbox` `buddy_info` `desktop`，也可直接写任务代号
 `WORKBUDDY_SKIP_TASKS` | 空 | 黑名单，命中即跳过
+`WORKBUDDY_SKIP_REFRESH` | 空 | 设为 `1` 时跳过令牌续期（workflow 里默认开启：CI 无持久化位置，续期会把 Secret 里的 RT 刷废）
 `WORKBUDDY_MP_GAP` | 45 | 小程序对话判据的间隔秒数（上游有反作弊，连发会被整体回滚）
 `WORKBUDDY_MAKEUP_MAX_PER_RUN` | 1 | 每轮最多补签几张
 `WORKBUDDY_STATE_DIR` | `wb_state` | 令牌池 / 去重状态目录
@@ -391,6 +397,9 @@ src/main/java/top/srcrs
   现删除该步骤、把 `permissions` 收回 `contents: read`，并强制重写历史丢弃该提交
 
 + 令牌池不再跨 Actions 运行保留，RT 到期前用登录脚本换一份新的填回 Secret 即可
+
++ 新增 `WORKBUDDY_SKIP_REFRESH` 开关，workflow 里默认打开：CI 只使用 RT 不续期，
+  避免续期轮换后新 RT 无处保存、反而把 Secret 里那份提前刷废（RT 有效期约 30 天）
 
 ## 2026-12-03
 
